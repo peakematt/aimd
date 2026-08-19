@@ -882,12 +882,12 @@ fn first_heading(content: &str) -> Option<HeadingRecord> {
 }
 
 fn parse_atx_heading(line: &str) -> Option<(u8, String)> {
-    let leading_spaces = line.chars().take_while(|ch| *ch == ' ').count();
+    let leading_spaces = byte_len_of_prefix(line, |ch| ch == ' ');
     if leading_spaces > 0 {
         return None;
     }
     let trimmed = &line[leading_spaces..];
-    let hashes = trimmed.chars().take_while(|ch| *ch == '#').count();
+    let hashes = byte_len_of_prefix(trimmed, |ch| ch == '#');
     if !(1..=6).contains(&hashes) {
         return None;
     }
@@ -902,13 +902,23 @@ fn parse_atx_heading(line: &str) -> Option<(u8, String)> {
     Some((hashes as u8, text))
 }
 
+fn byte_len_of_prefix(line: &str, predicate: impl Fn(char) -> bool) -> usize {
+    line.char_indices()
+        .find_map(|(index, ch)| (!predicate(ch)).then_some(index))
+        .unwrap_or(line.len())
+}
+
 fn strip_closing_hashes(text: &str) -> Option<String> {
     let trimmed_end = text.trim_end();
-    let hash_start = trimmed_end.rfind(|ch| ch != '#')?;
-    if hash_start + 1 == trimmed_end.len() {
+    let (last_text_byte, last_text_char) = trimmed_end
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| *ch != '#')?;
+    let last_text_end = last_text_byte + last_text_char.len_utf8();
+    if last_text_end == trimmed_end.len() {
         return None;
     }
-    let before = &trimmed_end[..=hash_start];
+    let before = &trimmed_end[..last_text_end];
     if before.ends_with(char::is_whitespace) {
         Some(before.trim_end().to_string())
     } else {
@@ -1008,6 +1018,28 @@ mod tests {
             Document::parse("# A\n- item\n  ## List Text\n<DIV>\n## Html Text\n</DIV>\n## Real\n");
         assert_eq!(doc.sections[0].children.len(), 1);
         assert_eq!(doc.sections[0].children[0].heading, "Real");
+    }
+
+    #[test]
+    fn parses_unicode_heading_text_without_splitting_utf8_boundaries() {
+        let doc = Document::parse(
+            "# Cafe é\nIntro.\n\n## Target …\nOld body.\n\n## Next ✦\nNext body.\n",
+        );
+
+        assert_eq!(doc.sections[0].heading, "Cafe é");
+        assert_eq!(doc.sections[0].children[0].heading, "Target …");
+        assert_eq!(doc.sections[0].children[1].heading, "Next ✦");
+
+        let got = doc.get_line(4, false).unwrap();
+        assert_eq!(got.path, path(&["Cafe é", "Target …"]));
+        assert!(got.content.contains("## Target …"));
+    }
+
+    #[test]
+    fn strips_closing_hashes_after_unicode_heading_text() {
+        let doc = Document::parse("# Aidyn’s Story … ###\nIntro.\n");
+
+        assert_eq!(doc.sections[0].heading, "Aidyn’s Story …");
     }
 
     #[test]
