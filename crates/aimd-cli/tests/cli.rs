@@ -240,6 +240,45 @@ fn malformed_frontmatter_is_reported_by_check() {
 }
 
 #[test]
+fn unicode_heading_text_does_not_panic_for_read_commands() {
+    let (_dir, path) = write_temp(
+        "unicode-headings.md",
+        "# Cafe é\nIntro.\n\n## Target …\nOld body.\n\n## Next ✦\nNext body.\n",
+    );
+
+    aimd()
+        .args(["check", path.to_str().unwrap(), "--json"])
+        .assert()
+        .success();
+
+    aimd()
+        .args(["outline", path.to_str().unwrap(), "--json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"heading\": \"Cafe é\""))
+        .stdout(predicate::str::contains("\"heading\": \"Target …\""))
+        .stdout(predicate::str::contains("\"heading\": \"Next ✦\""));
+
+    aimd()
+        .args(["get", path.to_str().unwrap(), "--line", "4", "--json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"Target …\""))
+        .stdout(predicate::str::contains("Old body."));
+}
+
+#[test]
+fn unicode_heading_text_with_closing_hashes_does_not_panic() {
+    let (_dir, path) = write_temp("unicode-closing.md", "# Aidyn’s Story … ###\nIntro.\n");
+
+    aimd()
+        .args(["outline", path.to_str().unwrap(), "--json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"heading\": \"Aidyn’s Story …\""));
+}
+
+#[test]
 fn append_child_can_insert_after_index() {
     let (_dir, path) = write_temp("basic.md", BASIC);
 
